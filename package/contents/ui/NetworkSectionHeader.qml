@@ -13,14 +13,8 @@ Item {
 
     required property string section
 
-    readonly property bool collapsed: {
-        cfg.collapsedNetworks;
-        return Utils.isCollapsed(section);
-    }
-    readonly property var stats: {
-        main.modelRevision;
-        return Utils.networkStats(section);
-    }
+    readonly property bool collapsed: containerListPage.collapsedNetworks.includes(section)
+    readonly property var stats: main.networkStats[section] || { total: 0, running: 0, shared: 0 }
     readonly property bool builtin: Utils.isBuiltinNetwork(section)
 
     implicitHeight: row.implicitHeight + 2 * Kirigami.Units.smallSpacing
@@ -81,7 +75,9 @@ Item {
             enabled: networkHeader.stats.running < networkHeader.stats.total
             onClicked: Utils.networkAction(networkHeader.section, "start")
             display: QQC2.AbstractButton.IconOnly
-            PlasmaComponents.ToolTip { text: parent.text }
+            PlasmaComponents.ToolTip.text: text
+            PlasmaComponents.ToolTip.visible: hovered
+            PlasmaComponents.ToolTip.delay: Kirigami.Units.toolTipDelay
         }
 
         PlasmaComponents.ToolButton {
@@ -90,7 +86,9 @@ Item {
             enabled: networkHeader.stats.running > 0
             onClicked: Utils.networkAction(networkHeader.section, "stop")
             display: QQC2.AbstractButton.IconOnly
-            PlasmaComponents.ToolTip { text: parent.text }
+            PlasmaComponents.ToolTip.text: text
+            PlasmaComponents.ToolTip.visible: hovered
+            PlasmaComponents.ToolTip.delay: Kirigami.Units.toolTipDelay
         }
 
         PlasmaComponents.ToolButton {
@@ -99,7 +97,9 @@ Item {
             enabled: networkHeader.stats.total > 0
             onClicked: Utils.networkAction(networkHeader.section, "restart")
             display: QQC2.AbstractButton.IconOnly
-            PlasmaComponents.ToolTip { text: parent.text }
+            PlasmaComponents.ToolTip.text: text
+            PlasmaComponents.ToolTip.visible: hovered
+            PlasmaComponents.ToolTip.delay: Kirigami.Units.toolTipDelay
         }
 
         PlasmaComponents.ToolButton {
@@ -108,7 +108,9 @@ Item {
             icon.source: Qt.resolvedUrl("icons/dockio-trash.svg")
             onClicked: containerListPage.createActionsDialog(networkHeader.section, networkHeader.section, "drop-network")
             display: QQC2.AbstractButton.IconOnly
-            PlasmaComponents.ToolTip { text: parent.text }
+            PlasmaComponents.ToolTip.text: text
+            PlasmaComponents.ToolTip.visible: hovered
+            PlasmaComponents.ToolTip.delay: Kirigami.Units.toolTipDelay
         }
     }
 

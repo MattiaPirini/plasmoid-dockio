@@ -144,6 +144,9 @@ function applyEngineState(state) {
             : i18n("Docker is not running");
         main.statusIcon = "dockio-error";
         containerModel.clear();
+        dockerCommand.lastContainersReply = "";
+        dockerCommand.containersById = {};
+        main.networkStats = {};
         main.modelRevision++;
     }
 }
@@ -287,10 +290,6 @@ function networkStats(name) {
         running: list.filter(c => c.state === "running").length,
         shared: list.filter(c => c.networks > 1).length
     };
-}
-
-function isCollapsed(name) {
-    return Array.from(cfg.collapsedNetworks).includes(name);
 }
 
 function toggleNetwork(name) {

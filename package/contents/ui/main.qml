@@ -27,6 +27,9 @@ PlasmoidItem {
     property int progressBar: 0 // Experimental: Reference to the progress bar
     // Bumped after every change of containerModel, for bindings that read it.
     property int modelRevision: 0
+    // network name -> {total, running, shared}, computed once per fetch
+    // (DockerCommand.applyContainers) for the section headers.
+    property var networkStats: ({})
     readonly property string widgetTitle: (cfg.widgetTitle || "").trim() || i18n("Dockio")
     // The system tray draws its own heading with the title and the
     // contextual actions; elsewhere the popup shows them itself.

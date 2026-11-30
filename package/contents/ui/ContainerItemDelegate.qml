@@ -9,11 +9,22 @@ import "../Utils.js" as Utils
 PlasmaComponents.ItemDelegate {
     id: containerItem
 
+    // Model roles. Declaring them (all of them: one required property turns
+    // off the implicit context properties) makes lookups direct and keeps
+    // reused delegates in sync.
+    required property int index
+    required property string containerId
+    required property string containerName
+    required property string containerImage
+    required property string containerState
+    required property string containerStatus
+    required property string networkName
+
+    readonly property bool up: Utils.isUp(containerState)
+
     // Hidden while its network group is collapsed, unless a search is on.
-    readonly property bool collapsed: {
-        cfg.collapsedNetworks;
-        return containerListPage.searchText === "" && Utils.isCollapsed(networkName);
-    }
+    readonly property bool collapsed: containerListPage.searchText === ""
+                                      && containerListPage.collapsedNetworks.includes(networkName)
 
     visible: !collapsed
     height: collapsed ? 0 : Math.max(label.height, Math.round(Kirigami.Units.gridUnit * 1.6)) + 2 * Kirigami.Units.smallSpacing
@@ -69,13 +80,16 @@ PlasmaComponents.ItemDelegate {
         // propagateComposedEvents: true
         hoverEnabled: true
         onEntered: {
-            containerListView.currentIndex = index
+            containerListView.currentIndex = containerItem.index
         }
         onClicked: {
-        containerItem.toOptPage(containerId, containerName, containerInfo)
+            // Pretty-printed only when a page is opened, not for every row.
+            const container = dockerCommand.containersById[containerItem.containerId];
+            containerItem.toOptPage(containerItem.containerId, containerItem.containerName,
+                                    container ? JSON.stringify(container, null, 2) : "")
         }
         onExited: {
-            if (containerListView.currentIndex === index) {
+            if (containerListView.currentIndex === containerItem.index) {
                 containerListView.currentIndex = -1
             }
         }
@@ -97,7 +111,7 @@ PlasmaComponents.ItemDelegate {
 
                 PlasmaComponents.Label {
                     id: nameLabel
-                    text: containerName
+                    text: containerItem.containerName
                     Layout.fillWidth: true
                     elide: Text.ElideRight
                     font.bold: true
@@ -114,24 +128,20 @@ PlasmaComponents.ItemDelegate {
                     }
 
                     PlasmaComponents.Label {
-                        text: containerState + " - " + containerStatus
+                        text: containerItem.containerState + " - " + containerItem.containerStatus
                         Layout.fillWidth: true
                         elide: Text.ElideRight
                         font.capitalization: Font.Capitalize
                         font.pixelSize: Kirigami.Theme.smallFont.pixelSize
-                        color: {
-                            if ( containerState === "exited" ) {
-                            Kirigami.Theme.negativeTextColor
-                            } else if ( containerState === "running" ) {
-                            Kirigami.Theme.positiveTextColor
-                            }
-                        }
+                        color: containerItem.containerState === "exited" ? Kirigami.Theme.negativeTextColor
+                             : containerItem.containerState === "running" ? Kirigami.Theme.positiveTextColor
+                             : Kirigami.Theme.textColor
                     }
                 }
-                
+
                 PlasmaComponents.Label {
                     id: imageLabel
-                    text: "Image: " + containerImage
+                    text: "Image: " + containerItem.containerImage
                     Layout.fillWidth: true
                     elide: Text.ElideRight
                     font.pixelSize: Kirigami.Theme.smallFont.pixelSize
@@ -147,53 +157,57 @@ PlasmaComponents.ItemDelegate {
                 verticalCenter: parent.verticalCenter
             }
 
-            PlasmaComponents.ToolButton  {
-                id: debugStartToolButton
-                visible: cfg.debug
-                text: i18n("Start")
-                icon.source: Qt.resolvedUrl("icons/dockio-start.svg")
-                onClicked: Utils.commands["startContainer"].run(containerId, containerName);
+            // Debug mode: separate Start and Stop buttons, built only then.
+            Loader {
+                active: cfg.debug
+                visible: active
+                sourceComponent: RowLayout {
+                    spacing: 0
 
-                PlasmaComponents.ToolTip{ text: parent.text }
-                display:QQC2.AbstractButton.IconOnly
-            }
+                    PlasmaComponents.ToolButton {
+                        text: i18n("Start")
+                        icon.source: Qt.resolvedUrl("icons/dockio-start.svg")
+                        onClicked: Utils.commands["startContainer"].run(containerItem.containerId, containerItem.containerName);
+                        display: QQC2.AbstractButton.IconOnly
+                        PlasmaComponents.ToolTip.text: text
+                        PlasmaComponents.ToolTip.visible: hovered
+                        PlasmaComponents.ToolTip.delay: Kirigami.Units.toolTipDelay
+                    }
 
-            PlasmaComponents.ToolButton  {
-                id: debugStopToolButton
-                visible: cfg.debug
-                text: i18n("Stop")
-                icon.source: Qt.resolvedUrl("icons/dockio-stop.svg")
-                onClicked: Utils.commands["stopContainer"].run(containerId, containerName);
-
-                PlasmaComponents.ToolTip{ text: parent.text }
-                display:QQC2.AbstractButton.IconOnly
+                    PlasmaComponents.ToolButton {
+                        text: i18n("Stop")
+                        icon.source: Qt.resolvedUrl("icons/dockio-stop.svg")
+                        onClicked: Utils.commands["stopContainer"].run(containerItem.containerId, containerItem.containerName);
+                        display: QQC2.AbstractButton.IconOnly
+                        PlasmaComponents.ToolTip.text: text
+                        PlasmaComponents.ToolTip.visible: hovered
+                        PlasmaComponents.ToolTip.delay: Kirigami.Units.toolTipDelay
+                    }
+                }
             }
 
             PlasmaComponents.ToolButton {
                 id: actionToolButton
                 visible: !cfg.debug
-                text: ["running", "removing", "restarting", "created"].includes(containerState) ? i18n("Stop") : i18n("Start")
-                icon.source: ["running", "removing", "restarting", "created"].includes(containerState) ? Qt.resolvedUrl("icons/dockio-stop.svg") : Qt.resolvedUrl("icons/dockio-start.svg")
-                onClicked: {
-                    if (["running", "removing", "restarting", "created"].includes(containerState)) {
-                        Utils.commands["stopContainer"].run(containerId, containerName);
-                    } else {
-                        Utils.commands["startContainer"].run(containerId, containerName);
-                    }
-                }
-
-                PlasmaComponents.ToolTip { text: parent.text }
+                text: containerItem.up ? i18n("Stop") : i18n("Start")
+                icon.source: containerItem.up ? Qt.resolvedUrl("icons/dockio-stop.svg") : Qt.resolvedUrl("icons/dockio-start.svg")
+                onClicked: Utils.commands[containerItem.up ? "stopContainer" : "startContainer"]
+                               .run(containerItem.containerId, containerItem.containerName)
                 display: QQC2.AbstractButton.IconOnly
+                PlasmaComponents.ToolTip.text: text
+                PlasmaComponents.ToolTip.visible: hovered
+                PlasmaComponents.ToolTip.delay: Kirigami.Units.toolTipDelay
             }
 
-            PlasmaComponents.ToolButton  {
+            PlasmaComponents.ToolButton {
                 id: restartToolButton
                 text: i18n("Restart")
                 icon.source: Qt.resolvedUrl("icons/dockio-refresh.svg")
-                onClicked: Utils.commands["restartContainer"].run(containerId, containerName);
-
-                PlasmaComponents.ToolTip{ text: parent.text }
-                display:QQC2.AbstractButton.IconOnly
+                onClicked: Utils.commands["restartContainer"].run(containerItem.containerId, containerItem.containerName);
+                display: QQC2.AbstractButton.IconOnly
+                PlasmaComponents.ToolTip.text: text
+                PlasmaComponents.ToolTip.visible: hovered
+                PlasmaComponents.ToolTip.delay: Kirigami.Units.toolTipDelay
             }
 
             PlasmaComponents.ToolButton {
@@ -201,10 +215,11 @@ PlasmaComponents.ItemDelegate {
                 visible: !cfg.moveDeleteButton
                 text: i18n("Delete")
                 icon.source: Qt.resolvedUrl("icons/dockio-trash.svg")
-                onClicked: containerListPage.createActionsDialog(containerId, containerName, "delete");
-
-                PlasmaComponents.ToolTip{ text: parent.text }
-                display:QQC2.AbstractButton.IconOnly
+                onClicked: containerListPage.createActionsDialog(containerItem.containerId, containerItem.containerName, "delete");
+                display: QQC2.AbstractButton.IconOnly
+                PlasmaComponents.ToolTip.text: text
+                PlasmaComponents.ToolTip.visible: hovered
+                PlasmaComponents.ToolTip.delay: Kirigami.Units.toolTipDelay
             }
 
             PlasmaComponents.ToolButton {
@@ -212,15 +227,11 @@ PlasmaComponents.ItemDelegate {
                 checkable: true
                 text: i18n("More")
                 icon.source: Qt.resolvedUrl("icons/dockio-option.svg")
-
-                onClicked: {
-                    createContextMenu(containerId, containerName);
-                }
-
+                onClicked: containerItem.createContextMenu(containerItem.containerId, containerItem.containerName)
                 display: QQC2.AbstractButton.IconOnly
-                PlasmaComponents.ToolTip {
-                    text: parent.text
-                }
+                PlasmaComponents.ToolTip.text: text
+                PlasmaComponents.ToolTip.visible: hovered
+                PlasmaComponents.ToolTip.delay: Kirigami.Units.toolTipDelay
             }
         }
     }

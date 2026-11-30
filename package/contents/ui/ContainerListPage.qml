@@ -15,6 +15,8 @@ ColumnLayout{
     property alias searchText: filter.text
     property bool ascending: true
     property var actionsDialog: null
+    // Collapsed network groups, read once here for every row and header.
+    readonly property var collapsedNetworks: Array.from(cfg.collapsedNetworks)
 
     // action: delete (a container), drop-network (id and name = the network)
     // or prune (no id or name).

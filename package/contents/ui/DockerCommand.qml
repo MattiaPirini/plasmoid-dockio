@@ -6,6 +6,64 @@ Item {
     property alias executable: executable
     property alias fetchContainers: fetchContainers
     property var infoArray: ({})
+    // Container JSON from the last fetch, by id (for the details page).
+    property var containersById: ({})
+    // Raw reply of the last fetch; Utils.applyEngineState() resets it when it
+    // empties the model.
+    property string lastContainersReply: ""
+
+    // Fills containerModel from a /containers/json reply. One row per network
+    // the container is on, so it shows under each of them; "(none)" when it
+    // has no network. When the rows are the same containers in the same order
+    // they're updated in place, so the list keeps its delegates, scroll
+    // position and hover; otherwise the model is refilled in one insertion.
+    function applyContainers(containers) {
+        const rows = [];
+        const byId = {};
+        const stats = {};
+        containers.forEach(container => {
+            byId[container.Id] = container;
+            const containerName = container.Names[0].substring(1);
+            const settings = container.NetworkSettings || {};
+            let networks = Object.keys(settings.Networks || {});
+            if (networks.length === 0) networks = ["(none)"];
+            networks.forEach(networkName => {
+                rows.push({
+                    "containerName": containerName,
+                    "containerId": container.Id,
+                    "containerImage": container.Image,
+                    "containerState": container.State,
+                    "containerStatus": container.Status,
+                    "networkName": networkName,
+                    "networkCount": networks.length,
+                    // Groups stay together whatever the sort order.
+                    "sortKey": (networkName + "\u0001" + containerName).toLowerCase()
+                });
+                const s = stats[networkName] || (stats[networkName] = { total: 0, running: 0, shared: 0 });
+                s.total++;
+                if (container.State === "running") s.running++;
+                if (networks.length > 1) s.shared++;
+            });
+        });
+        containersById = byId;
+
+        let sameRows = rows.length === containerModel.count;
+        for (let i = 0; sameRows && i < rows.length; i++) {
+            const old = containerModel.get(i);
+            sameRows = old.containerId === rows[i].containerId && old.networkName === rows[i].networkName;
+        }
+        if (sameRows) {
+            // set() reports only the roles whose value changed.
+            rows.forEach((row, i) => containerModel.set(i, row));
+        } else {
+            containerModel.clear();
+            containerModel.append(rows);
+        }
+        if (JSON.stringify(stats) !== JSON.stringify(main.networkStats)) {
+            main.networkStats = stats;
+        }
+        main.modelRevision++;
+    }
 
     Plasma5Support.DataSource {
         id: fetchContainers
@@ -27,31 +85,14 @@ Item {
                         disconnectSource(sourceName);
                         return;
                     }
-                    containerModel.clear();
-                    // One row per network the container is on, so it shows
-                    // under each of them; "(none)" when it has no network.
-                    containers.forEach(container => {
-                        const containerName = container.Names[0].substring(1);
-                        const settings = container.NetworkSettings || {};
-                        let networks = Object.keys(settings.Networks || {});
-                        if (networks.length === 0) networks = ["(none)"];
-                        const containerInfo = JSON.stringify(container, null, 2);
-                        networks.forEach(networkName => {
-                            containerModel.append({
-                                "containerName": containerName,
-                                "containerId": container.Id,
-                                "containerImage": container.Image,
-                                "containerState": container.State,
-                                "containerStatus": container.Status,
-                                "containerInfo": containerInfo,
-                                "networkName": networkName,
-                                "networkCount": networks.length,
-                                // Groups stay together whatever the sort order.
-                                "sortKey": (networkName + "\u0001" + containerName).toLowerCase()
-                            });
-                        });
-                    });
-                    main.modelRevision++;
+                    // Same reply as last time (nothing changed, not even a
+                    // status like "Up 5 minutes"): keep the model as it is.
+                    if (stdout === lastContainersReply) {
+                        disconnectSource(sourceName);
+                        return;
+                    }
+                    lastContainersReply = stdout;
+                    applyContainers(containers);
                 } else if (sourceName.includes("info")) {
                     let info;
                     try {

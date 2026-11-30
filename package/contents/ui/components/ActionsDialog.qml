@@ -17,9 +17,15 @@ PlasmaComponents.Dialog {
     visible: true
     closePolicy: QQC2.Popup.CloseOnPressOutside
 
+    // delete: a container. drop-network: containerId and containerName are
+    // the network. prune: neither is used.
     property string containerId: ""
     property string containerName: ""
     property string action: ""
+    // drop-network only.
+    property int containerCount: 0
+    property int sharedCount: 0
+    property bool builtinNetwork: false
 
     signal doActions(string containerId, string containerName, string action)
     signal closeActionsDialog
@@ -35,7 +41,6 @@ PlasmaComponents.Dialog {
             id: modelDialogMessage
             Layout.alignment: Qt.AlignHCenter
             Layout.topMargin: Kirigami.Units.smallSpacing * 2
-            Layout.bottomMargin: Kirigami.Units.smallSpacing * 2
             Layout.preferredWidth: actionsDialog.contentWidth
             horizontalAlignment: Text.AlignHCenter
             font.bold: true
@@ -43,9 +48,44 @@ PlasmaComponents.Dialog {
             text: {
                 if (actionsDialog.action === "delete") {
                     return i18n("Delete \"%1\" container ?", actionsDialog.containerName);
+                } else if (actionsDialog.action === "drop-network") {
+                    return actionsDialog.builtinNetwork
+                        ? i18n("Remove every container in \"%1\"?", actionsDialog.containerName)
+                        : i18n("Drop network \"%1\"?", actionsDialog.containerName);
+                } else if (actionsDialog.action === "prune") {
+                    return i18n("Remove all stopped containers?");
                 } else {
                     return "";
                 }
+            }
+        }
+
+        PlasmaComponents.Label {
+            Layout.alignment: Qt.AlignHCenter
+            Layout.bottomMargin: Kirigami.Units.smallSpacing * 2
+            Layout.preferredWidth: actionsDialog.contentWidth
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.WordWrap
+            visible: text !== ""
+            text: {
+                if (actionsDialog.action === "drop-network") {
+                    let text = actionsDialog.builtinNetwork
+                        ? i18np("1 container will be force-removed, running or not. The network itself is Docker's own and stays.",
+                                "%1 containers will be force-removed, running or not. The network itself is Docker's own and stays.",
+                                actionsDialog.containerCount)
+                        : i18np("1 container will be force-removed, running or not, then the network is deleted.",
+                                "%1 containers will be force-removed, running or not, then the network is deleted.",
+                                actionsDialog.containerCount);
+                    if (actionsDialog.sharedCount > 0) {
+                        text += " " + i18np("1 of them is also on other networks and goes too.",
+                                            "%1 of them are also on other networks and go too.",
+                                            actionsDialog.sharedCount);
+                    }
+                    return text;
+                } else if (actionsDialog.action === "prune") {
+                    return i18n("Every container that isn't running is deleted. Running ones stay.");
+                }
+                return "";
             }
         }
     }
@@ -62,12 +102,10 @@ PlasmaComponents.Dialog {
     }
 
     onAccepted: {
-        if (actionsDialog.action === "delete") {
-            actionsDialog.doActions(containerId, containerName, "delete");
-        }
+        actionsDialog.doActions(containerId, containerName, action);
         actionsDialog.closeActionsDialog();
     }
-    
+
     onRejected: {
         actionsDialog.closeActionsDialog();
     }

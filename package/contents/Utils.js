@@ -1,21 +1,53 @@
+// Docker Engine API over the unix socket. Every call appends the HTTP status
+// as "Response:<code>" after the body, which parseResponse() splits off.
+const API = "curl -s --unix-socket /var/run/docker.sock --write-out 'Response:%{http_code}'";
+
+// Docker's own networks: they can't be removed.
+const BUILTIN_NETWORKS = ["bridge", "host", "none"];
+// Group of containers with no network at all.
+const NO_NETWORK = "(none)";
+
+// States in which a container counts as up (Stop is offered, Start isn't).
+const UP_STATES = ["running", "removing", "restarting", "created", "paused"];
+
+function api(method, path) {
+    return `${API} -X ${method} 'http://localhost${path}'`;
+}
+
+function parseResponse(stdout) {
+    const match = stdout.match(/Response:(\d{3})\s*$/);
+    return {
+        code: match ? match[1] : "",
+        body: match ? stdout.slice(0, match.index) : stdout
+    };
+}
+
+function isUp(state) {
+    return UP_STATES.includes(state);
+}
+
 function endAll() {
     fetchTimer.stop();
     main.killProgressBar();
-    dockerCommand.executable.endAll();
 }
 
-function errorRaised(err, message, icon) {
-    timer.start();
-    dockerCommand.executable.endAll();
-    // statusMessage = i18n(message);
-    error = i18n(err);
-    statusIcon = icon ? icon : "dockio-error";
+// Shows message in the error bar; an empty message does nothing.
+function errorRaised(message) {
+    if (!message) return;
+    main.error = message;
+    main.statusIcon = "dockio-error";
+}
+
+// Shows message in the info bar (it hides itself after a while).
+function infoRaised(message) {
+    main.info = message;
+    infoTimer.restart();
 }
 
 //Util functions
 function notificationInstall() {
     let iconspath = "~/.local/share/icons/hicolor/scalable/status/"
-    let iconssrc = "~/.local/share/plasma/plasmoids/org.kde.plasma.dockio/contents/ui/icons/dockio-icon.svg"
+    let iconssrc = Qt.resolvedUrl("ui/icons/dockio-icon.svg").toString().replace(/^file:\/\//, "")
     let notifypath = "~/.local/share/knotifications6/dockio.notifyrc"
     let notifycontent = `
 [Global]
@@ -27,10 +59,10 @@ Name=Sound popup
 Comment=Popup and Sound options enabled
 Action=Popup|Sound
 Sound=message-new-instant.ogg`
-    dockerCommand.executable.exec("mkdir -p ~/.local/share/knotifications6/", (_, _, _, _) => { })
-    dockerCommand.executable.exec("echo \'" + notifycontent + "\' > " + notifypath, (_, _, _, _) => { })
-    dockerCommand.executable.exec("mkdir -p " + iconspath, (_, _, _, _) => { })
-    dockerCommand.executable.exec("cp -r " + iconssrc + " " + iconspath, (_, _, _, _) => { })
+    dockerCommand.executable.exec("mkdir -p ~/.local/share/knotifications6/", () => { })
+    dockerCommand.executable.exec("echo \'" + notifycontent + "\' > " + notifypath, () => { })
+    dockerCommand.executable.exec("mkdir -p " + iconspath, () => { })
+    dockerCommand.executable.exec("cp '" + iconssrc + "' " + iconspath, () => { })
 }
 
 function invokeDelayTimerCallback(callback) {
@@ -56,8 +88,7 @@ class Command {
 
     exec(cmd, ...args) {
         dockerCommand.executable.exec(cmd, (_,stdout,stderr,_2) => {
-            const match = stdout.trim().match(/Response:(\d+)/);
-            const resCode = match ? match[1] : "";
+            const resCode = parseResponse(stdout.trim()).code;
             if (cfg.debug) {
                 console.log("Command identifier:", this.txt);
                 console.log("Response Code:", resCode || "No match found for response code");
@@ -69,86 +100,273 @@ class Command {
 }
 
 let commands = {
-    statDocker: new Command("curl -s --unix-socket /var/run/docker.sock --write-out 'Response:%{http_code}' -X GET http://localhost/containers/json",
-        "stat-docker", statDockerCallback
-    ),
-    startDocker: new Command("systemctl start docker.service docker.socket && curl -s --unix-socket /var/run/docker.sock --write-out 'Response:%{http_code}' -X GET http://localhost/containers/json",
-        "start-docker", initDocker
-    ),
-    stopDocker: new Command("systemctl stop docker.service docker.socket && curl -s --unix-socket /var/run/docker.sock --write-out 'Response:%{http_code}' -X GET http://localhost/containers/json",
-        "stop-docker", initDocker
-    ),
-    startContainer: new Command("curl -s --unix-socket /var/run/docker.sock --write-out 'Response:%{http_code}' -X POST http://localhost/containers/{}/start",
+    startContainer: new Command(api("POST", "/containers/{}/start"),
         "start-container", startContainerCallback
     ),
-    stopContainer: new Command("curl -s --unix-socket /var/run/docker.sock --write-out 'Response:%{http_code}' -X POST http://localhost/containers/{}/stop",
+    stopContainer: new Command(api("POST", "/containers/{}/stop"),
         "stop-container", stopContainerCallback
     ),
-    restartContainer: new Command("curl -s --unix-socket /var/run/docker.sock --write-out 'Response:%{http_code}' -X POST http://localhost/containers/{}/restart",
+    restartContainer: new Command(api("POST", "/containers/{}/restart"),
         "restart-container", restartContainerCallback
     ),
-    deleteContainer: new Command("curl -s --unix-socket /var/run/docker.sock --write-out 'Response:%{http_code}' -X DELETE http://localhost/containers/{}",
+    deleteContainer: new Command(api("DELETE", "/containers/{}"),
         "delete-container", deleteContainerCallback
     ),
-    inspectContainer: new Command("curl -s --unix-socket /var/run/docker.sock --write-out 'Response:%{http_code}' -X GET http://localhost/containers/{}/json",
+    inspectContainer: new Command(api("GET", "/containers/{}/json"),
         "inspect-container", inspectContainerCallback
     ),
 };
 
-function initDocker(resCode) {
-    let notifMessage = "";
-    let notifTitle = "Docker API";
+// --- Docker Engine -----------------------------------------------------------
+// The state comes from systemd, never from the socket: docker.socket is
+// socket-activated, so a request to it would start the engine.
 
-    if (resCode === "200") {
-        initState();
-        notifMessage = "Docker engine enabled.";
-        invokeDelayTimerCallback(() => {
-            notifBuild(notifTitle, notifMessage);
-        });
-    } else if (resCode !== "200") {
-        endAll()
-        initState();
-        notifMessage = "Docker engine stopped.";
-        invokeDelayTimerCallback(() => {
-            notifBuild(notifTitle, notifMessage);
-        });
+function checkEngine() {
+    dockerCommand.executable.exec("systemctl is-active docker.service", (_, stdout) => {
+        applyEngineState(stdout.trim());
+    });
+}
+
+function applyEngineState(state) {
+    const wasEnabled = main.dockerEnable;
+    main.dockerState = state || "unknown";
+    main.dockerEnable = state === "active";
+    if (cfg.debug) console.log("Docker state: " + main.dockerState);
+
+    if (main.dockerEnable) {
+        main.statusMessage = i18n("Docker is running");
+        main.statusIcon = "dockio-rocket";
+        if (!wasEnabled) dockerCommand.fetchContainers.get();
+    } else {
+        endAll();
+        main.statusMessage = state === "activating" ? i18n("Docker is starting")
+            : state === "deactivating" ? i18n("Docker is stopping")
+            : i18n("Docker is not running");
+        main.statusIcon = "dockio-error";
+        containerModel.clear();
+        main.modelRevision++;
     }
+}
+
+// Starts (start = true) or stops the engine. Both units, in one systemctl
+// call: stopping only the service would leave the socket to start it again.
+// Without a terminal, systemctl doesn't ask polkit's agent for a password: it
+// works when a polkit rule allows it (globus-system: the docker group), and
+// otherwise polkit denies it, so it's retried once through pkexec, which
+// always shows Plasma's password dialog.
+function setEngine(start) {
+    if (main.engineBusy) return;
+    main.engineBusy = true;
+    const systemctl = `systemctl ${start ? "start" : "stop"} docker.socket docker.service`;
+
+    const finish = (stderr, code) => {
+        main.engineBusy = false;
+        if (code !== 0) {
+            const reason = code === 126 ? i18n("authentication cancelled or refused")
+                         : stderr.trim() || ("exit code " + code);
+            errorRaised(start ? i18n("Couldn't start the Docker engine: %1", reason)
+                              : i18n("Couldn't stop the Docker engine: %1", reason));
+        } else {
+            notifBuild("Docker API", start ? i18n("Docker engine started.") : i18n("Docker engine stopped."));
+        }
+        checkEngine();
+    };
+
+    dockerCommand.executable.exec(systemctl, (_, stdout, stderr, code) => {
+        if (code !== 0 && /Access denied|Interactive authentication required/i.test(stderr)) {
+            dockerCommand.executable.exec("pkexec " + systemctl, (_2, out2, err2, code2) => finish(err2, code2));
+        } else {
+            finish(stderr, code);
+        }
+    });
 }
 
 function initState() {
-    commands.statDocker.run();
-    dockerCommand.fetchContainers.get();
+    checkEngine();
+    if (main.dockerEnable) dockerCommand.fetchContainers.get();
 }
 
-function statDockerCallback(resCode) {
-    if (resCode === "200") {
-        dockerEnable = true;
-        if (cfg.debug) console.log("Docker Enable: " + dockerEnable + " | Docker is running");
+function refresh() {
+    invokeDelayTimerCallback(() => dockerCommand.fetchContainers.get());
+}
 
-        statusMessage = "Docker is running";
-        statusIcon = "dockio-rocket";
+// --- Several requests at once --------------------------------------------------
 
-        updateDockerAction("Stop Docker Engine", "dockio-stop", "stopDocker");
-    } else if (resCode !== "200" || resCode === "") {
-        endAll()
-        dockerEnable = false;
-        if (cfg.debug) console.log("Docker Enable: " + dockerEnable + " | Docker is not running");
-
-        statusMessage = "Docker is not running";
-        statusIcon = "dockio-error";
-
-        updateDockerAction("Start Docker Engine", "dockio-start", "startDocker");
-        containerModel.clear();
+// Runs every command in cmds (each string must be unique) and calls
+// done(results) once all have finished; results[i] = {code, body, stderr}
+// for cmds[i].
+function runBatch(cmds, done) {
+    const results = new Array(cmds.length);
+    let left = cmds.length;
+    if (left === 0) {
+        done(results);
+        return;
     }
+    cmds.forEach((cmd, i) => {
+        if (cfg.debug) console.log("Batch command:", cmd);
+        dockerCommand.executable.exec(cmd, (_, stdout, stderr) => {
+            const res = parseResponse(stdout.trim());
+            results[i] = { code: res.code, body: res.body, stderr: stderr };
+            if (--left === 0) done(results);
+        });
+    });
 }
 
-function updateDockerAction(text, iconName, command) {
-    if (typeof dockerAction !== "undefined") {
-        dockerAction.text = i18n(text);
-        dockerAction.iconName = iconName;
-        dockerAction.command = command;
-    }
+// Error text from a Docker API reply ({"message": "..."}), or the HTTP code.
+function apiMessage(result) {
+    try {
+        const message = JSON.parse(result.body).message;
+        if (message) return message;
+    } catch (e) { }
+    if (result.code) return "HTTP " + result.code;
+    return (result.stderr || i18n("no reply")).trim();
 }
+
+// --- Prune -------------------------------------------------------------------
+
+function pruneContainers() {
+    dockerCommand.executable.exec(api("POST", "/containers/prune"), (_, stdout, stderr) => {
+        const res = parseResponse(stdout.trim());
+        if (res.code === "200") {
+            let removed = 0, bytes = 0;
+            try {
+                const reply = JSON.parse(res.body);
+                removed = (reply.ContainersDeleted || []).length;
+                bytes = reply.SpaceReclaimed || 0;
+            } catch (e) { }
+            const message = removed === 0 ? i18n("No stopped containers to remove.")
+                : i18np("Removed 1 stopped container, %2 freed.", "Removed %1 stopped containers, %2 freed.",
+                        removed, formatBytes(bytes));
+            infoRaised(message);
+            notifBuild("Docker API", message);
+        } else {
+            errorRaised(i18n("Prune failed: %1", apiMessage({ code: res.code, body: res.body, stderr: stderr })));
+        }
+        refresh();
+    });
+}
+
+function formatBytes(bytes) {
+    const units = ["B", "KB", "MB", "GB", "TB"];
+    let i = 0;
+    while (bytes >= 1000 && i < units.length - 1) {
+        bytes /= 1000;
+        i++;
+    }
+    return (i === 0 ? bytes : bytes.toFixed(1)) + " " + units[i];
+}
+
+// --- Networks ------------------------------------------------------------------
+
+function isBuiltinNetwork(name) {
+    return BUILTIN_NETWORKS.includes(name) || name === NO_NETWORK;
+}
+
+// The containers in network name, each once: [{id, name, state, networks}].
+function containersOf(name) {
+    const seen = {};
+    const list = [];
+    for (let i = 0; i < containerModel.count; i++) {
+        const row = containerModel.get(i);
+        if (row.networkName !== name || seen[row.containerId]) continue;
+        seen[row.containerId] = true;
+        list.push({
+            id: row.containerId,
+            name: row.containerName,
+            state: row.containerState,
+            networks: row.networkCount
+        });
+    }
+    return list;
+}
+
+function networkStats(name) {
+    const list = containersOf(name);
+    return {
+        total: list.length,
+        running: list.filter(c => c.state === "running").length,
+        shared: list.filter(c => c.networks > 1).length
+    };
+}
+
+function isCollapsed(name) {
+    return Array.from(cfg.collapsedNetworks).includes(name);
+}
+
+function toggleNetwork(name) {
+    const list = Array.from(cfg.collapsedNetworks);
+    const i = list.indexOf(name);
+    if (i >= 0) list.splice(i, 1);
+    else list.push(name);
+    cfg.collapsedNetworks = list;
+}
+
+// kind: start | stop | restart, on every container of the network that needs it.
+function networkAction(name, kind) {
+    let targets = containersOf(name);
+    if (kind === "start") targets = targets.filter(c => !isUp(c.state));
+    else if (kind === "stop") targets = targets.filter(c => isUp(c.state));
+
+    if (targets.length === 0) {
+        infoRaised(kind === "start" ? i18n("Network %1: every container is already running.", name)
+                                    : i18n("Network %1: no running containers.", name));
+        return;
+    }
+
+    runBatch(targets.map(c => api("POST", `/containers/${c.id}/${kind}`)), results => {
+        const failed = [];
+        results.forEach((r, i) => {
+            if (r.code !== "204" && r.code !== "304") failed.push(`${targets[i].name}: ${apiMessage(r)}`);
+        });
+        const done = targets.length - failed.length;
+        const message = kind === "start" ? i18n("Network %1: %2 of %3 containers started.", name, done, targets.length)
+                      : kind === "stop" ? i18n("Network %1: %2 of %3 containers stopped.", name, done, targets.length)
+                      : i18n("Network %1: %2 of %3 containers restarted.", name, done, targets.length);
+        if (failed.length) errorRaised(message + "\n" + failed.join("\n"));
+        else infoRaised(message);
+        notifBuild("Docker API", message);
+        refresh();
+    });
+}
+
+// Force-removes every container of the network, then the network itself
+// (Docker's own networks are kept).
+function dropNetwork(name) {
+    const targets = containersOf(name);
+    runBatch(targets.map(c => api("DELETE", `/containers/${c.id}?force=true`)), results => {
+        const failed = [];
+        results.forEach((r, i) => {
+            if (r.code !== "204" && r.code !== "404") failed.push(`${targets[i].name}: ${apiMessage(r)}`);
+        });
+        const removed = targets.length - failed.length;
+
+        const finish = (networkRemoved, networkError) => {
+            const message = networkRemoved
+                ? i18np("Network %2: removed 1 container and the network.", "Network %2: removed %1 containers and the network.", removed, name)
+                : i18np("Network %2: removed 1 container.", "Network %2: removed %1 containers.", removed, name);
+            const errors = failed.slice();
+            if (networkError) errors.push(i18n("Network %1 kept: %2", name, networkError));
+            if (errors.length) errorRaised(message + "\n" + errors.join("\n"));
+            else infoRaised(message);
+            notifBuild("Docker API", message);
+            refresh();
+        };
+
+        if (isBuiltinNetwork(name)) {
+            finish(false, "");
+        } else if (failed.length) {
+            finish(false, i18n("some of its containers are left"));
+        } else {
+            dockerCommand.executable.exec(api("DELETE", `/networks/${encodeURIComponent(name)}`), (_, stdout, stderr) => {
+                const res = parseResponse(stdout.trim());
+                const ok = res.code === "204" || res.code === "404";
+                finish(ok, ok ? "" : apiMessage({ code: res.code, body: res.body, stderr: stderr }));
+            });
+        }
+    });
+}
+
+// --- One container -------------------------------------------------------------
 
 function startContainerCallback(resCode, containerId, containerName) {
     let errorMessage = "";
@@ -246,8 +464,7 @@ function inspectContainerCallback(resCode, containerId, containerName, stdout) {
     let errorMessage = "";
 
     if (resCode === "200") {
-        const cleanStdout = stdout.replace(/Response:\d{3}/, '').trim();
-        const jsonObject = JSON.parse(cleanStdout);
+        const jsonObject = JSON.parse(parseResponse(stdout.trim()).body);
         const inspectText = JSON.stringify(jsonObject, null, 2);
         containerOptPage.containerInspectText.text = inspectText;
     } else if (resCode === "404") {
@@ -255,20 +472,15 @@ function inspectContainerCallback(resCode, containerId, containerName, stdout) {
     } else if (resCode === "500") {
         errorMessage = "Internal server error.";
     } else {
-        errorMessage = `Failed to restart container name: ${containerName} id: ${containerId}. Response: ${resCode}`;
+        errorMessage = `Failed to inspect container name: ${containerName} id: ${containerId}. Response: ${resCode}`;
     }
     if (cfg.debug) console.log("inspect container callback error message: " + errorMessage);
     errorRaised(errorMessage);
 }
 
 function notifBuild(containerName, notifMessage) {
-    if (showNotification && containerName !== "Docker API") {
-        notifTitle = "Container: " + containerName;
-        notifText = notifMessage;
-        notif.sendEvent();
-    } else if (showNotification && containerName === "Docker API") {
-        notifTitle = "Docker API";
-        notifText = notifMessage;
-        notif.sendEvent();
-    }
+    if (!main.showNotification) return;
+    main.notifTitle = containerName === "Docker API" ? main.widgetTitle : "Container: " + containerName;
+    main.notifText = notifMessage;
+    notif.sendEvent();
 }

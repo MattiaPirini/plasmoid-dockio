@@ -3,11 +3,11 @@ import QtQuick.Layouts
 import QtQuick.Controls as QQC2
 import org.kde.kcmutils as KCM
 import org.kde.kirigami as Kirigami
-import org.kde.plasma.components as PlasmaComponents
 
 KCM.SimpleKCM {
     id: generalConfigPage
 
+    property alias cfg_widgetTitle: widgetTitle.text
     property alias cfg_pollApiInterval: pollApiInterval.value
     property alias cfg_fetchContainerInterval: fetchContainerInterval.value
     property alias cfg_useNotif: useNotif.checked
@@ -37,6 +37,18 @@ KCM.SimpleKCM {
     Kirigami.FormLayout {
         anchors.top: infoGeneralMessage.bottom
 
+        QQC2.TextField {
+            id: widgetTitle
+            Layout.preferredWidth: Kirigami.Units.gridUnit * 12
+            placeholderText: i18n("Dockio")
+
+            Kirigami.FormData.label: i18n("Title:")
+        }
+
+        Item {
+            Kirigami.FormData.isSection: true
+        }
+
         QQC2.SpinBox {
             id: pollApiInterval
 
@@ -65,7 +77,7 @@ KCM.SimpleKCM {
             Kirigami.FormData.isSection: true
         }
 
-        PlasmaComponents.CheckBox {
+        QQC2.CheckBox {
             id: useNotif
 
             Kirigami.FormData.label: i18n("Enable Notifications:")
@@ -75,13 +87,13 @@ KCM.SimpleKCM {
             Kirigami.FormData.isSection: true
         }
 
-        PlasmaComponents.CheckBox {
+        QQC2.CheckBox {
             id: fetchOnExpand
 
             Kirigami.FormData.label: i18n("Fetch on expand:")
         }
 
-        PlasmaComponents.CheckBox {
+        QQC2.CheckBox {
             id: fetchOnStartup
 
             Kirigami.FormData.label: i18n("Fetch on startup:")
@@ -91,7 +103,7 @@ KCM.SimpleKCM {
             Kirigami.FormData.isSection: true
         }
 
-        PlasmaComponents.TextField {
+        QQC2.TextField {
             id: terminalCommand
             Layout.preferredWidth: Kirigami.Units.gridUnit * 12
 
@@ -102,7 +114,7 @@ KCM.SimpleKCM {
             Kirigami.FormData.isSection: true
         }
 
-        PlasmaComponents.CheckBox {
+        QQC2.CheckBox {
             id: debug
 
             Kirigami.FormData.label: i18n("Debug:")

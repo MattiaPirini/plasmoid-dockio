@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls as QQC2
-import org.kde.notification 1.0
+import org.kde.notification
 import org.kde.plasma.plasmoid
 import org.kde.kirigami as Kirigami
 import org.kde.plasma.core as PlasmaCore
@@ -12,28 +12,45 @@ PlasmoidItem {
 
     property var cfg: plasmoid.configuration
     property bool showNotification: cfg.useNotif
+    // systemctl is-active docker.service: active, inactive, activating, …
+    property string dockerState: "unknown"
     property bool dockerEnable: false
+    // A start or stop of the engine is running.
+    property bool engineBusy: false
     property string error: ""
+    property string info: ""
     property string statusMessage: ""
     property string statusIcon: ""
     property string notifTitle: ""
     property string notifText: ""
     property var delayCallback: function() {}
     property int progressBar: 0 // Experimental: Reference to the progress bar
+    // Bumped after every change of containerModel, for bindings that read it.
+    property int modelRevision: 0
+    readonly property string widgetTitle: (cfg.widgetTitle || "").trim() || i18n("Dockio")
+    // The system tray draws its own heading with the title and the
+    // contextual actions; elsewhere the popup shows them itself.
+    readonly property bool hostDrawsHeading: (Plasmoid.containmentDisplayHints & PlasmaCore.Types.ContainmentDrawsPlasmoidHeading) !== 0
 
     signal pop()
+    signal requestPrune() // opens the prune confirmation in ContainerListPage
     signal startProgressBar() // Experimental: Signal to start progress bar
     signal stopProgressBar() // Experimental: Signal to stop progress bar
 
     switchWidth: Kirigami.Units.gridUnit * 5
     switchHeight: Kirigami.Units.gridUnit * 5
-    Plasmoid.status: (containerModel.count || error !== "") ? Plasmoid.ActiveStatus : Plasmoid.PassiveStatus
-    toolTipMainText: i18n("Dockio")
+    Plasmoid.title: widgetTitle
+    Plasmoid.status: (containerModel.count || error !== "") ? PlasmaCore.Types.ActiveStatus : PlasmaCore.Types.PassiveStatus
+    toolTipMainText: widgetTitle
     toolTipSubText: statusMessage
     Component.onCompleted: () => {
         Utils.notificationInstall();
+        // The engine state is always read (systemd only, it never starts
+        // Docker); fetchOnStart decides whether containers load right away.
         if (cfg.fetchOnStart) {
-        startupTimer.start();
+            startupTimer.start();
+        } else {
+            Utils.checkEngine();
         }
     }
 
@@ -49,7 +66,6 @@ PlasmoidItem {
         id: notif
         componentName: "dockio"
         eventId: "sound"
-        // iconName: "dockio-icon"
         title: notifTitle
         text: notifText
     }
@@ -59,9 +75,7 @@ PlasmoidItem {
         interval: cfg.pollApiInterval * 1000
         repeat: true
         running: true
-        onTriggered: {
-            Utils.commands["statDocker"].run();
-        }
+        onTriggered: Utils.checkEngine()
     }
 
     Timer {
@@ -83,6 +97,13 @@ PlasmoidItem {
                 delayCallback();
             }
         }
+    }
+
+    Timer {
+        id: infoTimer
+        interval: 10000
+        repeat: false
+        onTriggered: main.info = ""
     }
 
     function delayTimerCallback(callback) {
@@ -115,23 +136,22 @@ PlasmoidItem {
     Plasmoid.contextualActions: [
         PlasmaCore.Action {
             id: dockerAction
-            property string command: "startDocker"
-            property string iconName: "dockio-start"
-            text: i18n("Start Docker Engine")
-            icon.name: {
-                if (iconName === "dockio-start") {
-                    return Qt.resolvedUrl("icons/dockio-start.svg")
-                } else if (iconName === "dockio-stop") {
-                    return Qt.resolvedUrl("icons/dockio-stop.svg")
-                }
-                return ""
-            }
+            text: engineBusy ? (dockerEnable ? i18n("Stopping Docker Engine…") : i18n("Starting Docker Engine…"))
+                             : (dockerEnable ? i18n("Stop Docker Engine") : i18n("Start Docker Engine"))
+            icon.name: dockerEnable ? "media-playback-stop-symbolic" : "media-playback-start-symbolic"
+            enabled: !engineBusy
+            onTriggered: Utils.setEngine(!dockerEnable)
+        },
+        PlasmaCore.Action {
+            id: pruneAction
+            text: i18n("Prune Containers")
+            icon.name: "edit-clear-all-symbolic"
+            enabled: dockerEnable && !engineBusy
             onTriggered: {
-                if (command === "startDocker") {
-                    Utils.commands["startDocker"].run();
-                } else if (command === "stopDocker") {
-                    Utils.commands["stopDocker"].run();
-                }
+                // From the right-click menu the popup may be closed: open it
+                // first, the confirmation lives there.
+                main.expanded = true;
+                Qt.callLater(main.requestPrune);
             }
         }
     ]

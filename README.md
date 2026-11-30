@@ -1,3 +1,17 @@
+# Dockio (fork)
+
+A private fork of [brilliantnz/plasmoid-dockio](https://github.com/brilliantnz/plasmoid-dockio) (remote `upstream`, push disabled), with its own widget ID `org.mattia.dockio`. Every push to `main` is released by CI (`.github/workflows/release.yml`, tags `plasma-v*` because upstream uses `v*`). [globus-auto-install](https://github.com/MattiaPirini/globus-auto-install) installs the release (`globus-update widgets`).
+
+Changes from upstream:
+
+- **Docker engine state from systemd** (`systemctl is-active docker.service`), never from the socket: with `docker.socket` enabled, a request to the socket starts the engine, so the old check kept waking it up. Start and Stop act on `docker.socket` and `docker.service` together (no password where a polkit rule allows it, as globus-system does for the docker group; otherwise it retries through pkexec, which asks), show a spinner, and report a failure or a cancelled prompt in the error bar.
+- **Engine and Prune actions**: Start/Stop Docker Engine and Prune Containers (removes every stopped container, after a confirmation) are the widget's actions, so the system tray shows them in its own heading next to the title. Where there is no such heading (a panel or the desktop), the popup shows them in a row above the search. While the engine is stopped, the list offers a Start button. The status bar (on by default) shows the engine state, plus the counts while it runs.
+- **Grouped by network**: each network is a collapsible header (state remembered) with its running count and Start / Stop / Restart / Drop for all of its containers; the containers are indented below it. A container on several networks shows under each one. Drop force-removes the containers, then deletes the network (Docker's `bridge`, `host` and `none` are kept).
+- **Custom title** (Settings → General → Title): the header, tooltip and system tray entry.
+- The settings pages use the standard Qt Quick controls (the Plasma ones had the wrong colours in the settings window).
+
+---
+
 # Dockio
 
 Control your docker containers from plasma applet.

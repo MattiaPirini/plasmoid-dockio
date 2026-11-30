@@ -5,25 +5,28 @@
             {
                 "Name": "Brilliant Nurzaman",
                 "Email": ""
+            },
+            {
+                "Name": "Mattia Pirini",
+                "Email": ""
             }
         ],
-        "BugReportUrl": "https://github.com/imoize/plasmoid-dockio/issues",
+        "BugReportUrl": "https://github.com/MattiaPirini/plasmoid-dockio/issues",
         "Category": "System Information",
-        "Description": "Plasma widget to control docker containers",
+        "Description": "Plasma widget to control Docker containers, grouped by network",
         "EnabledByDefault": true,
         "FormFactors": [
             "desktop"
         ],
         "Icon": "dockio-icon",
-        "Id": "org.kde.plasma.dockio",
+        "Id": "org.mattia.dockio",
         "License": "GPL-3.0",
         "Name": "Dockio",
         "Version": "0.2.4",
-        "Website": "https://github.com/imoize/plasmoid-dockio"
+        "Website": "https://github.com/MattiaPirini/plasmoid-dockio"
     },
     "X-KDE-Keywords": "docker,container",
     "X-Plasma-API-Minimum-Version": "6.0",
     "X-Plasma-NotificationArea": "true",
     "X-Plasma-NotificationAreaCategory": "SystemServices"
 }
-

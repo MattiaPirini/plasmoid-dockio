@@ -9,7 +9,14 @@ import "../Utils.js" as Utils
 PlasmaComponents.ItemDelegate {
     id: containerItem
 
-    height: Math.max(label.height, Math.round(Kirigami.Units.gridUnit * 1.6)) + 2 * Kirigami.Units.smallSpacing
+    // Hidden while its network group is collapsed, unless a search is on.
+    readonly property bool collapsed: {
+        cfg.collapsedNetworks;
+        return containerListPage.searchText === "" && Utils.isCollapsed(networkName);
+    }
+
+    visible: !collapsed
+    height: collapsed ? 0 : Math.max(label.height, Math.round(Kirigami.Units.gridUnit * 1.6)) + 2 * Kirigami.Units.smallSpacing
     enabled: true
 
     property alias contextMenuButton: contextMenuButton
@@ -78,7 +85,8 @@ PlasmaComponents.ItemDelegate {
             height: childrenRect.height
             anchors {
                 left: parent.left
-                leftMargin: Kirigami.Units.gridUnit - 9
+                // Indented under its network header, like files in a folder.
+                leftMargin: Kirigami.Units.gridUnit * 2
                 right: parent.right
                 verticalCenter: parent.verticalCenter
             }

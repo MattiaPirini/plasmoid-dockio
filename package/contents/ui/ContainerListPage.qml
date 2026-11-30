@@ -12,21 +12,28 @@ ColumnLayout{
     spacing: 0
 
     property alias view: containerListView
-    property alias model: containerListView.model
-    property string sortBy: "ContainerName"
+    property alias searchText: filter.text
     property bool ascending: true
     property var actionsDialog: null
 
+    // action: delete (a container), drop-network (id and name = the network)
+    // or prune (no id or name).
     function createActionsDialog(containerId, containerName, action) {
         if (actionsDialog === null) {
             var component = Qt.createComponent("./components/ActionsDialog.qml");
-            actionsDialog = component.createObject(parent);
-            actionsDialog.containerId = containerId;
-            actionsDialog.containerName = containerName;
-            actionsDialog.action = action;
-            if (action === "delete") {
-                actionsDialog.standardButtons = QQC2.Dialog.Yes | QQC2.Dialog.No;
+            var props = {
+                containerId: containerId,
+                containerName: containerName,
+                action: action,
+                standardButtons: QQC2.Dialog.Yes | QQC2.Dialog.No
+            };
+            if (action === "drop-network") {
+                var stats = Utils.networkStats(containerName);
+                props.containerCount = stats.total;
+                props.sharedCount = stats.shared;
+                props.builtinNetwork = Utils.isBuiltinNetwork(containerName);
             }
+            actionsDialog = component.createObject(containerListPage, props);
             if (actionsDialog !== null) {
                 actionsDialog.closeActionsDialog.connect(destroyActionsDialog);
                 actionsDialog.doActions.connect(doActionsHandler);
@@ -44,30 +51,32 @@ ColumnLayout{
     function doActionsHandler(containerId, containerName, action) {
         if (action === "delete") {
             Utils.commands["deleteContainer"].run(containerId, containerName);
+        } else if (action === "drop-network") {
+            Utils.dropNetwork(containerName);
+        } else if (action === "prune") {
+            Utils.pruneContainers();
         }
     }
 
     Connections {
         target: main
         function onExpandedChanged() {
-            if (main.expanded) {
-                destroyActionsDialog();
-            } else if (!main.expanded) {
-                destroyActionsDialog();
-            }
+            destroyActionsDialog();
+        }
+        function onRequestPrune() {
+            createActionsDialog("", "", "prune");
         }
     }
 
-
-
-    model: KItemModels.KSortFilterProxyModel {
+    KItemModels.KSortFilterProxyModel {
         id: filterModel
         sourceModel: containerModel
         filterRoleName: "containerName"
         filterRegularExpression: RegExp(filter.text, "i")
         filterCaseSensitivity: Qt.CaseInsensitive
         sortCaseSensitivity: Qt.CaseInsensitive
-        sortRoleName: sortBy
+        // network + name, so each network's containers stay together.
+        sortRoleName: "sortKey"
         recursiveFilteringEnabled: true
         sortOrder: ascending ? Qt.AscendingOrder : Qt.DescendingOrder
     }
@@ -77,14 +86,14 @@ ColumnLayout{
         id: headerItem
         Layout.fillWidth: true
         implicitHeight: headerLayout.implicitHeight + Kirigami.Units.smallSpacing * 2
-        
+
         Rectangle {
             anchors.fill: parent
             color: Kirigami.Theme.backgroundColor
             opacity: 0.8
         }
-        
-        RowLayout {
+
+        ColumnLayout {
             id: headerLayout
             anchors {
                 left: parent.left
@@ -93,52 +102,93 @@ ColumnLayout{
                 leftMargin: Kirigami.Units.smallSpacing
                 rightMargin: Kirigami.Units.smallSpacing
             }
-            spacing: 0
-            
-            enabled: containerModel.count > 0
+            spacing: Kirigami.Units.smallSpacing
 
-            PlasmaComponents.ToolButton {
-                id: sortButton
-                property var sortable: [["containerName", "Container Name", "view-sort-ascending-name", "view-sort-descending-name"]]
-                icon.name: sortButton.sortable[0][ascending ? 2 : 3]
-                onClicked: {
-                    ascending = !ascending
-                    var sortBy = sortable[0][0]
-                    if (filterModel) {
-                        filterModel.sortRoleName = sortBy
-                        filterModel.sortOrder = ascending ? Qt.AscendingOrder : Qt.DescendingOrder
+            // Title, engine and prune buttons, only where no heading shows
+            // them: the system tray draws its own with the title and the
+            // contextual actions (main.qml).
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: Kirigami.Units.smallSpacing
+                visible: !main.hostDrawsHeading
+
+                Kirigami.Heading {
+                    level: 3
+                    leftPadding: Kirigami.Units.smallSpacing
+                    text: main.widgetTitle
+                    elide: Text.ElideRight
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: Kirigami.Units.gridUnit * 3
+                }
+
+                PlasmaComponents.BusyIndicator {
+                    visible: main.engineBusy
+                    running: visible
+                    Layout.preferredWidth: Kirigami.Units.iconSizes.smallMedium
+                    Layout.preferredHeight: Kirigami.Units.iconSizes.smallMedium
+                }
+
+                PlasmaComponents.ToolButton {
+                    id: engineButton
+                    text: main.dockerEnable ? i18n("Stop Engine") : i18n("Start Engine")
+                    icon.name: main.dockerEnable ? "media-playback-stop-symbolic" : "media-playback-start-symbolic"
+                    enabled: !main.engineBusy
+                    onClicked: Utils.setEngine(!main.dockerEnable)
+                    display: QQC2.AbstractButton.TextBesideIcon
+                    PlasmaComponents.ToolTip {
+                        text: main.dockerEnable ? i18n("Stop the Docker engine (docker.service and docker.socket)")
+                                                : i18n("Start the Docker engine (docker.service and docker.socket)")
                     }
                 }
 
-                display: QQC2.AbstractButton.IconOnly
-                PlasmaComponents.ToolTip {
-                    text: i18n(sortButton.sortable[0][1] + (ascending ? "" : "(Descending)"))
+                PlasmaComponents.ToolButton {
+                    text: i18n("Prune")
+                    icon.name: "edit-clear-all-symbolic"
+                    enabled: main.dockerEnable && !main.engineBusy
+                    onClicked: containerListPage.createActionsDialog("", "", "prune")
+                    display: QQC2.AbstractButton.TextBesideIcon
+                    PlasmaComponents.ToolTip { text: i18n("Remove all stopped containers") }
                 }
             }
 
-            Kirigami.SearchField {
-                id: filter
+            // Sort, search, refresh: only with containers to show.
+            RowLayout {
                 Layout.fillWidth: true
-                // focus: !Kirigami.InputMethod.willShowOnActive
-            }
-            
-            PlasmaComponents.ToolButton {
-                text: i18n("Refresh")
-                icon.source: Qt.resolvedUrl("icons/dockio-refresh.svg")
-                onClicked: {
-                    dockerCommand.fetchContainers.get();
-                    fetchTimer.restart();
-                    startProgressBar();
+                spacing: 0
+                enabled: main.dockerEnable && containerModel.count > 0
+
+                PlasmaComponents.ToolButton {
+                    id: sortButton
+                    text: ascending ? i18n("Sort by network and name") : i18n("Sort by network and name (descending)")
+                    icon.name: ascending ? "view-sort-ascending-name" : "view-sort-descending-name"
+                    onClicked: ascending = !ascending
+                    display: QQC2.AbstractButton.IconOnly
+                    PlasmaComponents.ToolTip { text: sortButton.text }
                 }
-                display: QQC2.AbstractButton.IconOnly
-                PlasmaComponents.ToolTip{ text: parent.text }
+
+                Kirigami.SearchField {
+                    id: filter
+                    Layout.fillWidth: true
+                }
+
+                PlasmaComponents.ToolButton {
+                    text: i18n("Refresh")
+                    icon.source: Qt.resolvedUrl("icons/dockio-refresh.svg")
+                    onClicked: {
+                        dockerCommand.fetchContainers.get();
+                        fetchTimer.restart();
+                        startProgressBar();
+                    }
+                    display: QQC2.AbstractButton.IconOnly
+                    PlasmaComponents.ToolTip{ text: parent.text }
+                }
             }
         }
     }
 
     Kirigami.InlineMessage {
         id: errorMessage
-        width: parent.width
+        Layout.fillWidth: true
         type: Kirigami.MessageType.Error
         icon.source: Qt.resolvedUrl("icons/dockio-error.svg")
         text: main.error
@@ -150,6 +200,16 @@ ColumnLayout{
                 Utils.initState();
             }
         }
+    }
+
+    Kirigami.InlineMessage {
+        id: infoMessage
+        Layout.fillWidth: true
+        type: Kirigami.MessageType.Positive
+        text: main.info
+        visible: main.info != ""
+        showCloseButton: true
+        onVisibleChanged: if (!visible) main.info = ""
     }
 
     // Experimental: Progress Bar
@@ -184,66 +244,87 @@ ColumnLayout{
         }
     }
 
-    PlasmaComponents.ScrollView {
+    Item {
         Layout.fillWidth: true
         Layout.fillHeight: true
-        background: null
 
-        contentItem: ListView {
-            id: containerListView
+        PlasmaComponents.ScrollView {
+            anchors.fill: parent
+            background: null
 
-            model: containerModel
-            highlight: Rectangle {
-                color: Kirigami.Theme.hoverColor
-            }
-            highlightMoveDuration: 0
-            highlightResizeDuration: 0
-            currentIndex: -1
-            reuseItems: true
+            contentItem: ListView {
+                id: containerListView
 
-            Connections {
-                target: main
-                function onExpandedChanged() {
-                    if (main.expanded) {
-                        containerListView.currentIndex = -1
-                        containerListView.positionViewAtBeginning()
-                    }
+                model: filterModel
+                highlight: Rectangle {
+                    color: Kirigami.Theme.hoverColor
                 }
-            }
+                highlightMoveDuration: 0
+                highlightResizeDuration: 0
+                currentIndex: -1
+                reuseItems: true
 
-            delegate: ContainerItemDelegate {
-                width: containerListView.width
-            }
+                section.property: "networkName"
+                section.criteria: ViewSection.FullString
+                section.delegate: NetworkSectionHeader {
+                    width: containerListView.width
+                }
 
-            ColumnLayout {
-                anchors.centerIn: parent
-                width: parent.width - Kirigami.Units.gridUnit * 2
-                visible: containerListView.count === 0
-                spacing: Kirigami.Units.largeSpacing
-
-                Kirigami.Icon {
-                    Layout.alignment: Qt.AlignHCenter
-                    Layout.preferredWidth: Kirigami.Units.iconSizes.huge
-                    Layout.preferredHeight: Kirigami.Units.iconSizes.huge
-                    source: {
-                        if (filter.text !== "") return Qt.resolvedUrl("icons/dockio-cube.svg");
-                        else if (error !== "") return Qt.resolvedUrl("icons/dockio-error.svg");
-                        else return Qt.resolvedUrl("icons/dockio-icon.svg");
+                Connections {
+                    target: main
+                    function onExpandedChanged() {
+                        if (main.expanded) {
+                            containerListView.currentIndex = -1
+                            containerListView.positionViewAtBeginning()
+                        }
                     }
                 }
 
-                PlasmaComponents.Label {
-                    Layout.fillWidth: true
-                    horizontalAlignment: Text.AlignHCenter
-                    wrapMode: Text.WordWrap
-                    font.bold: true
-                    font.pointSize: Kirigami.Theme.defaultFont.pointSize * 1.2
-                    text: {
-                        if (filter.text !== "") return i18n("No results.");
-                        else if (error !== "") return i18n("Some error occurred.");
-                        else return i18n("Start your docker!");
-                    }
+                delegate: ContainerItemDelegate {
+                    width: containerListView.width
                 }
+            }
+        }
+
+        ColumnLayout {
+            anchors.centerIn: parent
+            width: parent.width - Kirigami.Units.gridUnit * 2
+            visible: containerListView.count === 0
+            spacing: Kirigami.Units.largeSpacing
+
+            Kirigami.Icon {
+                Layout.alignment: Qt.AlignHCenter
+                Layout.preferredWidth: Kirigami.Units.iconSizes.huge
+                Layout.preferredHeight: Kirigami.Units.iconSizes.huge
+                source: {
+                    if (filter.text !== "") return Qt.resolvedUrl("icons/dockio-cube.svg");
+                    else if (error !== "") return Qt.resolvedUrl("icons/dockio-error.svg");
+                    else return Qt.resolvedUrl("icons/dockio-icon.svg");
+                }
+            }
+
+            PlasmaComponents.Label {
+                Layout.fillWidth: true
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.WordWrap
+                font.bold: true
+                font.pointSize: Kirigami.Theme.defaultFont.pointSize * 1.2
+                text: {
+                    if (filter.text !== "") return i18n("No results.");
+                    else if (main.engineBusy) return i18n("Please wait…");
+                    else if (!main.dockerEnable) return i18n("The Docker engine is stopped.");
+                    else if (error !== "") return i18n("Some error occurred.");
+                    else return i18n("No containers.");
+                }
+            }
+
+            PlasmaComponents.Button {
+                Layout.alignment: Qt.AlignHCenter
+                visible: !main.dockerEnable && filter.text === ""
+                enabled: !main.engineBusy
+                text: i18n("Start Docker Engine")
+                icon.name: "media-playback-start-symbolic"
+                onClicked: Utils.setEngine(true)
             }
         }
     }
@@ -252,17 +333,18 @@ ColumnLayout{
         Layout.fillWidth: true
         Layout.topMargin: 0
         Layout.bottomMargin: 0
-        visible: cfg.showStatusBar && dockerEnable
+        visible: cfg.showStatusBar
         imagePath: "widgets/line"
         elementId: "horizontal-line"
     }
 
+    // Engine state, always; the counts only while the engine runs.
     Rectangle {
         id: mainStatusBar
         Layout.fillWidth: true
         Layout.margins: Kirigami.Units.smallSpacing
-        visible: cfg.showStatusBar && dockerEnable
-        height: mainStatusBarContent.height
+        visible: cfg.showStatusBar
+        implicitHeight: mainStatusBarContent.implicitHeight
         color: "transparent"
         bottomLeftRadius: 5
         bottomRightRadius: 5
@@ -270,7 +352,29 @@ ColumnLayout{
         RowLayout {
             id: mainStatusBarContent
             anchors.verticalCenter: parent.verticalCenter
+            spacing: Kirigami.Units.largeSpacing
+
+            RowLayout {
+                Layout.alignment: Qt.AlignTop
+                spacing: Kirigami.Units.smallSpacing
+
+                Rectangle {
+                    implicitWidth: Kirigami.Units.smallSpacing * 2
+                    implicitHeight: implicitWidth
+                    radius: width / 2
+                    color: main.dockerEnable ? Kirigami.Theme.positiveTextColor
+                         : main.engineBusy || main.dockerState === "activating" || main.dockerState === "deactivating" ? Kirigami.Theme.neutralTextColor
+                         : Kirigami.Theme.disabledTextColor
+                }
+
+                PlasmaComponents.Label {
+                    text: main.statusMessage
+                    font.pixelSize: Kirigami.Theme.smallFont.pixelSize
+                }
+            }
+
             ColumnLayout {
+            visible: main.dockerEnable
             spacing: 1
 
                 PlasmaComponents.Label {
@@ -285,9 +389,10 @@ ColumnLayout{
             }
 
             ColumnLayout {
+                visible: main.dockerEnable
                 spacing: 1
 
-                Item { 
+                Item {
                     Layout.fillHeight: true
                 }
 
@@ -298,9 +403,10 @@ ColumnLayout{
             }
 
             ColumnLayout {
+                visible: main.dockerEnable
                 spacing: 1
 
-                Item { 
+                Item {
                     Layout.fillHeight: true
                 }
 
@@ -321,7 +427,7 @@ ColumnLayout{
             }
         function onStopProgressBar() {
             progressBarAnimation.stop();
-            progressBar.value = 0 
+            progressBar.value = 0
         }
     }
 }

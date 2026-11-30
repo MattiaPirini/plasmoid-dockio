@@ -1,51 +1,74 @@
+# Release on every push to main: CI picks the version and creates the tag
+# (plasma-v<version>) and the GitHub release itself, with
+# <id>-<version>.plasmoid attached (a zip of package/; the version is
+# written into metadata.json here, so never bump it by hand).
+# Tags are plasma-v*: the upstream remote has its own v* tags.
+# globus-update (step widgets) installs the newest release on the machine,
+# checked against the SHA-256 digest GitHub publishes for the asset.
+# Version: the newest plasma-v* tag with the patch bumped (none yet: 1.0.0). For a
+# minor or major bump: Actions -> release -> Run workflow, pick the part.
+# Pushes that only touch docs don't release, nor does a push of a commit
+# that already has a release tag (a re-run, say).
 name: release
-
 on:
   push:
-    tags: 
-      - "v*.*.*"
-
+    branches: [main]
+    paths-ignore: ['**.md', 'docs/**', 'LICENSE']
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Part of the version to bump
+        type: choice
+        options: [patch, minor, major]
+        default: patch
+permissions:
+  contents: write
+concurrency:
+  group: release
+  cancel-in-progress: false
 jobs:
-  create-release:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    
+  release:
+    runs-on: ubuntu-24.04
     steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v4
-
-      - name: Archive Package
-        id: archive
-        uses: somaz94/compress-decompress@v1
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
         with:
-          command: compress
-          source: ./package
-          format: zip
-
-      - name: Rename Package
-        run: mv ./package.zip dockio-${{ github.ref_name }}.plasmoid
-
-      - name: Update CHANGELOG
-        id: changelog
-        uses: requarks/changelog-action@v1
-        with:
-          token: ${{ secrets.GH_TOKEN }}
-          tag: ${{ github.ref_name }}
-
-      - name: Commit CHANGELOG.md
-        uses: stefanzweifel/git-auto-commit-action@v5
-        with:
-          branch: main
-          commit_message: 'docs: Update CHANGELOG.md for ${{ github.ref_name }} [skip ci]'
-          file_pattern: CHANGELOG.md
-
-      - name: Release
-        id: release
-        uses: softprops/action-gh-release@v2
-        if: startsWith(github.ref, 'refs/tags/')
-        with:
-          body: ${{ steps.changelog.outputs.changes }}
-          generate_release_notes: true
-          files: dockio-${{ github.ref_name }}.plasmoid
-          token: ${{ secrets.GH_TOKEN }}
+          fetch-depth: 0  # all tags, to find the last version
+      - name: Version
+        env:
+          BUMP: ${{ inputs.bump || 'patch' }}
+          PREFIX: plasma-v
+        run: |
+          set -euo pipefail
+          if [[ $GITHUB_EVENT_NAME == push ]] && git tag --points-at HEAD | grep -q "^$PREFIX[0-9]"; then
+            echo "HEAD is already released as $(git tag --points-at HEAD | tr '\n' ' ')"; exit 0
+          fi
+          last="$(git tag -l "$PREFIX[0-9]*" --sort=-v:refname | head -n1)"
+          if [[ -z $last ]]; then
+            version=1.0.0
+          else
+            [[ ${last#"$PREFIX"} =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]] || { echo "last tag $last is not ${PREFIX}X.Y.Z" >&2; exit 1; }
+            major=${BASH_REMATCH[1]} minor=${BASH_REMATCH[2]} patch=${BASH_REMATCH[3]}
+            case $BUMP in
+              major) version="$((major + 1)).0.0" ;;
+              minor) version="$major.$((minor + 1)).0" ;;
+              *)     version="$major.$minor.$((patch + 1))" ;;
+            esac
+          fi
+          echo "${last:-no tag yet} -> $PREFIX$version"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "TAG=$PREFIX$version" >> "$GITHUB_ENV"
+      - name: Package
+        if: env.TAG
+        run: |
+          set -euo pipefail
+          id="$(jq -r .KPlugin.Id package/metadata.json)"
+          jq --arg v "$VERSION" '.KPlugin.Version = $v' package/metadata.json > metadata.json.new
+          mv metadata.json.new package/metadata.json
+          asset="$id-$VERSION.plasmoid"
+          (cd package && zip -qr "../$asset" .)
+          echo "ASSET=$asset" >> "$GITHUB_ENV"
+      - name: Publish
+        if: env.TAG
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$TAG" "$ASSET" --target "$GITHUB_SHA" --title "$TAG" --generate-notes

@@ -11,13 +11,7 @@ Item {
         id: fetchContainers
         engine: "executable"
         connectedSources: []
-        interval: {
-            if (dockerEnable) {
-                1000;
-            } else {
-                0;
-            }
-        }
+        interval: 0
 
         onNewData: (sourceName, data) => {
             var stdout = data.stdout;
@@ -25,26 +19,47 @@ Item {
 
             if (cmd === "curl") {
                 if (sourceName.includes("containers/json")) {
+                    let containers;
+                    try {
+                        containers = JSON.parse(stdout);
+                    } catch (e) {
+                        // The engine stopped between the check and the fetch.
+                        disconnectSource(sourceName);
+                        return;
+                    }
                     containerModel.clear();
-                    const containers = JSON.parse(stdout);
+                    // One row per network the container is on, so it shows
+                    // under each of them; "(none)" when it has no network.
                     containers.forEach(container => {
                         const containerName = container.Names[0].substring(1);
-                        const containerId = container.Id;
-                        const containerImage = container.Image;
-                        const containerState = container.State;
-                        const containerStatus = container.Status;
-                        const containerInfo = container;
-                        containerModel.append({
-                            "containerName": containerName,
-                            "containerId": containerId,
-                            "containerImage": containerImage,
-                            "containerState": containerState,
-                            "containerStatus": containerStatus,
-                            "containerInfo": JSON.stringify(containerInfo, null, 2)
+                        const settings = container.NetworkSettings || {};
+                        let networks = Object.keys(settings.Networks || {});
+                        if (networks.length === 0) networks = ["(none)"];
+                        const containerInfo = JSON.stringify(container, null, 2);
+                        networks.forEach(networkName => {
+                            containerModel.append({
+                                "containerName": containerName,
+                                "containerId": container.Id,
+                                "containerImage": container.Image,
+                                "containerState": container.State,
+                                "containerStatus": container.Status,
+                                "containerInfo": containerInfo,
+                                "networkName": networkName,
+                                "networkCount": networks.length,
+                                // Groups stay together whatever the sort order.
+                                "sortKey": (networkName + "\u0001" + containerName).toLowerCase()
+                            });
                         });
                     });
+                    main.modelRevision++;
                 } else if (sourceName.includes("info")) {
-                    const info = JSON.parse(stdout);
+                    let info;
+                    try {
+                        info = JSON.parse(stdout);
+                    } catch (e) {
+                        disconnectSource(sourceName);
+                        return;
+                    }
                     infoArray = {
                         "Containers": info.Containers,
                         "ContainersRunning": info.ContainersRunning,
@@ -58,6 +73,9 @@ Item {
         }
 
         function get() {
+            // Never touch the socket while the engine is down: socket
+            // activation would start it.
+            if (!dockerEnable) return;
             var getContainers = "curl --unix-socket /var/run/docker.sock http://localhost/containers/json?all=true";
             var getInfo = "curl --unix-socket /var/run/docker.sock http://localhost/info";
             connectSource(getContainers);

@@ -19,7 +19,7 @@ MouseArea {
     }
     onClicked: (mouse) => {
         if(mouse.button == Qt.MiddleButton) {
-            Utils.commands["statDocker"].run();
+            Utils.checkEngine();
         } else {
             main.expanded = !wasExpanded;
             if(main.expanded  && cfg.fetchOnExpand) {

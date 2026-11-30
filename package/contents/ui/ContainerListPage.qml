@@ -5,7 +5,6 @@ import org.kde.ksvg as KSvg
 import org.kde.kirigami as Kirigami
 import org.kde.kitemmodels as KItemModels
 import org.kde.plasma.components as PlasmaComponents
-import "../Utils.js" as Utils
 
 ColumnLayout{
     id: containerListPage
@@ -30,10 +29,10 @@ ColumnLayout{
                 standardButtons: QQC2.Dialog.Yes | QQC2.Dialog.No
             };
             if (action === "drop-network") {
-                var stats = Utils.networkStats(containerName);
+                var stats = main.utils.networkStats(containerName);
                 props.containerCount = stats.total;
                 props.sharedCount = stats.shared;
-                props.builtinNetwork = Utils.isBuiltinNetwork(containerName);
+                props.builtinNetwork = main.utils.isBuiltinNetwork(containerName);
             }
             actionsDialog = component.createObject(containerListPage, props);
             if (actionsDialog !== null) {
@@ -52,11 +51,11 @@ ColumnLayout{
 
     function doActionsHandler(containerId, containerName, action) {
         if (action === "delete") {
-            Utils.commands["deleteContainer"].run(containerId, containerName);
+            main.utils.commands["deleteContainer"].run(containerId, containerName);
         } else if (action === "drop-network") {
-            Utils.dropNetwork(containerName);
+            main.utils.dropNetwork(containerName);
         } else if (action === "prune") {
-            Utils.pruneContainers();
+            main.utils.pruneContainers();
         }
     }
 
@@ -74,12 +73,13 @@ ColumnLayout{
         id: filterModel
         sourceModel: containerModel
         filterRoleName: "containerName"
-        filterRegularExpression: RegExp(filter.text, "i")
+        // Plain text, not a regex: "(" or "[" in the search field are
+        // just characters.
+        filterString: filter.text
         filterCaseSensitivity: Qt.CaseInsensitive
         sortCaseSensitivity: Qt.CaseInsensitive
         // network + name, so each network's containers stay together.
         sortRoleName: "sortKey"
-        recursiveFilteringEnabled: true
         sortOrder: ascending ? Qt.AscendingOrder : Qt.DescendingOrder
     }
 
@@ -135,7 +135,7 @@ ColumnLayout{
                     text: main.dockerEnable ? i18n("Stop Engine") : i18n("Start Engine")
                     icon.name: main.dockerEnable ? "media-playback-stop-symbolic" : "media-playback-start-symbolic"
                     enabled: !main.engineBusy
-                    onClicked: Utils.setEngine(!main.dockerEnable)
+                    onClicked: main.utils.setEngine(!main.dockerEnable)
                     display: QQC2.AbstractButton.TextBesideIcon
                     PlasmaComponents.ToolTip {
                         text: main.dockerEnable ? i18n("Stop the Docker engine (docker.service and docker.socket)")
@@ -176,11 +176,9 @@ ColumnLayout{
                 PlasmaComponents.ToolButton {
                     text: i18n("Refresh")
                     icon.source: Qt.resolvedUrl("icons/dockio-refresh.svg")
-                    onClicked: {
-                        dockerCommand.fetchContainers.get();
-                        fetchTimer.restart();
-                        startProgressBar();
-                    }
+                    // Fetches at once (triggeredOnStart) and starts the
+                    // countdown again.
+                    onClicked: fetchTimer.restart()
                     display: QQC2.AbstractButton.IconOnly
                     PlasmaComponents.ToolTip{ text: parent.text }
                 }
@@ -199,7 +197,7 @@ ColumnLayout{
             text: i18nc("@action:button","Clear")
             onTriggered: {
                 error = ""
-                Utils.initState();
+                main.utils.initState();
             }
         }
     }
@@ -229,20 +227,18 @@ ColumnLayout{
         value: 0
         indeterminate: false
 
-        SequentialAnimation on value {
-            id: progressBarAnimation
-            running: cfg.showProgressBar && dockerEnable && main.expanded
-            loops: Animation.Infinite
+        // The countdown to the next fetch: one pass per fetchTimer tick, run
+        // again by startProgressBar. Not a looping animation: that one kept
+        // running with the popup closed.
+        readonly property bool active: cfg.showProgressBar && main.dockerEnable && main.expanded
+        onActiveChanged: if (!active) progressBarAnimation.stop()
 
-            NumberAnimation {
-                from: 0
-                to: 100
-                duration: cfg.fetchContainerInterval * 1000
-                easing.type: Easing.Linear
-            }
-            PauseAnimation {
-                duration: 0
-            }
+        NumberAnimation on value {
+            id: progressBarAnimation
+            running: false
+            from: 0
+            to: 100
+            duration: cfg.fetchContainerInterval * 1000
         }
     }
 
@@ -326,7 +322,7 @@ ColumnLayout{
                 enabled: !main.engineBusy
                 text: i18n("Start Docker Engine")
                 icon.name: "media-playback-start-symbolic"
-                onClicked: Utils.setEngine(true)
+                onClicked: main.utils.setEngine(true)
             }
         }
     }
@@ -423,10 +419,10 @@ ColumnLayout{
     Connections {
         target: main
         function onStartProgressBar() {
-            progressBarAnimation.stop(); // Experimental: Stop progress bar animation
-            progressBar.value = 0 // Experimental: Reset progress bar value to 0
-            progressBarAnimation.start(); // Experimental: Start progress bar animation
+            if (progressBar.active) {
+                progressBarAnimation.restart();
             }
+        }
         function onStopProgressBar() {
             progressBarAnimation.stop();
             progressBar.value = 0

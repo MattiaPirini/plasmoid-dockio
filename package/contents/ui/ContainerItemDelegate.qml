@@ -4,7 +4,6 @@ import QtQuick.Controls as QQC2
 import org.kde.ksvg as KSvg
 import org.kde.kirigami as Kirigami
 import org.kde.plasma.components as PlasmaComponents
-import "../Utils.js" as Utils
 
 PlasmaComponents.ItemDelegate {
     id: containerItem
@@ -20,7 +19,7 @@ PlasmaComponents.ItemDelegate {
     required property string containerStatus
     required property string networkName
 
-    readonly property bool up: Utils.isUp(containerState)
+    readonly property bool up: main.utils.isUp(containerState)
 
     // Hidden while its network group is collapsed, unless a search is on.
     readonly property bool collapsed: containerListPage.searchText === ""
@@ -167,7 +166,7 @@ PlasmaComponents.ItemDelegate {
                     PlasmaComponents.ToolButton {
                         text: i18n("Start")
                         icon.source: Qt.resolvedUrl("icons/dockio-start.svg")
-                        onClicked: Utils.commands["startContainer"].run(containerItem.containerId, containerItem.containerName);
+                        onClicked: main.utils.commands["startContainer"].run(containerItem.containerId, containerItem.containerName);
                         display: QQC2.AbstractButton.IconOnly
                         PlasmaComponents.ToolTip.text: text
                         PlasmaComponents.ToolTip.visible: hovered
@@ -177,7 +176,7 @@ PlasmaComponents.ItemDelegate {
                     PlasmaComponents.ToolButton {
                         text: i18n("Stop")
                         icon.source: Qt.resolvedUrl("icons/dockio-stop.svg")
-                        onClicked: Utils.commands["stopContainer"].run(containerItem.containerId, containerItem.containerName);
+                        onClicked: main.utils.commands["stopContainer"].run(containerItem.containerId, containerItem.containerName);
                         display: QQC2.AbstractButton.IconOnly
                         PlasmaComponents.ToolTip.text: text
                         PlasmaComponents.ToolTip.visible: hovered
@@ -191,7 +190,7 @@ PlasmaComponents.ItemDelegate {
                 visible: !cfg.debug
                 text: containerItem.up ? i18n("Stop") : i18n("Start")
                 icon.source: containerItem.up ? Qt.resolvedUrl("icons/dockio-stop.svg") : Qt.resolvedUrl("icons/dockio-start.svg")
-                onClicked: Utils.commands[containerItem.up ? "stopContainer" : "startContainer"]
+                onClicked: main.utils.commands[containerItem.up ? "stopContainer" : "startContainer"]
                                .run(containerItem.containerId, containerItem.containerName)
                 display: QQC2.AbstractButton.IconOnly
                 PlasmaComponents.ToolTip.text: text
@@ -203,7 +202,7 @@ PlasmaComponents.ItemDelegate {
                 id: restartToolButton
                 text: i18n("Restart")
                 icon.source: Qt.resolvedUrl("icons/dockio-refresh.svg")
-                onClicked: Utils.commands["restartContainer"].run(containerItem.containerId, containerItem.containerName);
+                onClicked: main.utils.commands["restartContainer"].run(containerItem.containerId, containerItem.containerName);
                 display: QQC2.AbstractButton.IconOnly
                 PlasmaComponents.ToolTip.text: text
                 PlasmaComponents.ToolTip.visible: hovered

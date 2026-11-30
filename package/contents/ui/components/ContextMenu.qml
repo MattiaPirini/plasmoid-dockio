@@ -16,6 +16,12 @@ PlasmaComponents.Menu {
 
     signal closeContextMenu
 
+    // Detached (setsid -f): the command returns at once instead of holding a
+    // process source open for as long as the terminal stays open.
+    function openTerminal(command) {
+        dockerCommand.executable.exec("setsid -f " + cfg.terminalCommand + " " + command);
+    }
+
     PlasmaComponents.Menu {
         id: execMenu
         width: Kirigami.Units.gridUnit * 7
@@ -26,7 +32,7 @@ PlasmaComponents.Menu {
         PlasmaComponents.MenuItem {
             text: i18n("/bin/ash")
             onTriggered: {
-                dockerCommand.executable.exec(cfg.terminalCommand + ` $SHELL -c "docker exec -it ${containerId} ash"`);
+                contextMenu.openTerminal(`$SHELL -c "docker exec -it ${containerId} ash"`);
             }
             onHoveredChanged: {
                 if (!hovered) {
@@ -38,7 +44,7 @@ PlasmaComponents.Menu {
         PlasmaComponents.MenuItem {
             text: i18n("/bin/bash")
             onTriggered: {
-                dockerCommand.executable.exec(cfg.terminalCommand + ` $SHELL -c "docker exec -it ${containerId} bash"`);
+                contextMenu.openTerminal(`$SHELL -c "docker exec -it ${containerId} bash"`);
             }
             onHoveredChanged: {
                 if (!hovered) {
@@ -50,7 +56,7 @@ PlasmaComponents.Menu {
         PlasmaComponents.MenuItem {
             text: i18n("/bin/dash")
             onTriggered: {
-                dockerCommand.executable.exec(cfg.terminalCommand + ` $SHELL -c "docker exec -it ${containerId} dash"`);
+                contextMenu.openTerminal(`$SHELL -c "docker exec -it ${containerId} dash"`);
             }
             onHoveredChanged: {
                 if (!hovered) {
@@ -62,7 +68,7 @@ PlasmaComponents.Menu {
         PlasmaComponents.MenuItem {
             text: i18n("/bin/sh")
             onTriggered: {
-                dockerCommand.executable.exec(cfg.terminalCommand + ` $SHELL -c "docker exec -it ${containerId} sh"`);
+                contextMenu.openTerminal(`$SHELL -c "docker exec -it ${containerId} sh"`);
             }
             onHoveredChanged: {
                 if (!hovered) {
@@ -78,7 +84,7 @@ PlasmaComponents.Menu {
         text: i18n("Logs")
         icon.source: Qt.resolvedUrl("../icons/dockio-logs.svg")
         onTriggered: {
-            dockerCommand.executable.exec(cfg.terminalCommand + ` $SHELL -c "docker logs -f ${containerId}"`);
+            contextMenu.openTerminal(`$SHELL -c "docker logs -f ${containerId}"`);
         }
         onHoveredChanged: {
             if (!hovered) {

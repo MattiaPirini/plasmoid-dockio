@@ -52,7 +52,7 @@ KCM.SimpleKCM {
         QQC2.SpinBox {
             id: pollApiInterval
 
-            from: 1
+            from: 5
             to: 3600 // maximum of 1 hours
             stepSize: 1
             onValueChanged: {
@@ -64,7 +64,7 @@ KCM.SimpleKCM {
         QQC2.SpinBox {
             id: fetchContainerInterval
 
-            from: 1
+            from: 5
             to: 3600 // maximum of 1 hours
             stepSize: 1
             onValueChanged: {

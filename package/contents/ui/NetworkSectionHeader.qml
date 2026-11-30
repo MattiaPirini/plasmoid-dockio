@@ -4,7 +4,6 @@ import QtQuick.Controls as QQC2
 import org.kde.ksvg as KSvg
 import org.kde.kirigami as Kirigami
 import org.kde.plasma.components as PlasmaComponents
-import "../Utils.js" as Utils
 
 // Header of one network group in the container list: click it to collapse or
 // expand the group; the buttons act on every container in the network.
@@ -15,7 +14,7 @@ Item {
 
     readonly property bool collapsed: containerListPage.collapsedNetworks.includes(section)
     readonly property var stats: main.networkStats[section] || { total: 0, running: 0, shared: 0 }
-    readonly property bool builtin: Utils.isBuiltinNetwork(section)
+    readonly property bool builtin: main.utils.isBuiltinNetwork(section)
 
     implicitHeight: row.implicitHeight + 2 * Kirigami.Units.smallSpacing
 
@@ -29,7 +28,7 @@ Item {
         id: headerMouse
         anchors.fill: parent
         hoverEnabled: true
-        onClicked: Utils.toggleNetwork(networkHeader.section)
+        onClicked: main.utils.toggleNetwork(networkHeader.section)
     }
 
     RowLayout {
@@ -73,7 +72,7 @@ Item {
             text: i18n("Start all in %1", networkHeader.section)
             icon.source: Qt.resolvedUrl("icons/dockio-start.svg")
             enabled: networkHeader.stats.running < networkHeader.stats.total
-            onClicked: Utils.networkAction(networkHeader.section, "start")
+            onClicked: main.utils.networkAction(networkHeader.section, "start")
             display: QQC2.AbstractButton.IconOnly
             PlasmaComponents.ToolTip.text: text
             PlasmaComponents.ToolTip.visible: hovered
@@ -84,7 +83,7 @@ Item {
             text: i18n("Stop all in %1", networkHeader.section)
             icon.source: Qt.resolvedUrl("icons/dockio-stop.svg")
             enabled: networkHeader.stats.running > 0
-            onClicked: Utils.networkAction(networkHeader.section, "stop")
+            onClicked: main.utils.networkAction(networkHeader.section, "stop")
             display: QQC2.AbstractButton.IconOnly
             PlasmaComponents.ToolTip.text: text
             PlasmaComponents.ToolTip.visible: hovered
@@ -95,7 +94,7 @@ Item {
             text: i18n("Restart all in %1", networkHeader.section)
             icon.source: Qt.resolvedUrl("icons/dockio-refresh.svg")
             enabled: networkHeader.stats.total > 0
-            onClicked: Utils.networkAction(networkHeader.section, "restart")
+            onClicked: main.utils.networkAction(networkHeader.section, "restart")
             display: QQC2.AbstractButton.IconOnly
             PlasmaComponents.ToolTip.text: text
             PlasmaComponents.ToolTip.visible: hovered

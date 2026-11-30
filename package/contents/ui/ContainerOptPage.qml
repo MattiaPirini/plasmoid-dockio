@@ -3,7 +3,6 @@ import QtQuick.Layouts
 import QtQuick.Controls as QQC2
 import org.kde.kirigami as Kirigami
 import org.kde.plasma.components as PlasmaComponents
-import "../Utils.js" as Utils
 
 ColumnLayout {
     id: containerOptPage
@@ -52,7 +51,7 @@ ColumnLayout {
                 text: i18n("Inspect")
                 icon.source: Qt.resolvedUrl("icons/dockio-inspect.svg")
                 onClicked: {
-                    Utils.commands["inspectContainer"].run(containerId, containerName);
+                    main.utils.commands["inspectContainer"].run(containerId, containerName, text => containerInspectText.text = text);
                     containerInfoText.text = "";
                     containerInfoText.visible = false;
                     containerInspectText.visible = true;

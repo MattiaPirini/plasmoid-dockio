@@ -10,8 +10,13 @@ const NO_NETWORK = "(none)";
 // States in which a container counts as up (Stop is offered, Start isn't).
 const UP_STATES = ["running", "removing", "restarting", "created", "paused"];
 
+// One shell word, whatever text holds (a network name can contain a quote).
+function shellQuote(text) {
+    return "'" + String(text).replace(/'/g, "'\\''") + "'";
+}
+
 function api(method, path) {
-    return `${API} -X ${method} 'http://localhost${path}'`;
+    return `${API} -X ${method} ${shellQuote("http://localhost" + path)}`;
 }
 
 function parseResponse(stdout) {
@@ -26,8 +31,8 @@ function isUp(state) {
     return UP_STATES.includes(state);
 }
 
+// fetchTimer stops by itself: its running is bound to dockerEnable.
 function endAll() {
-    fetchTimer.stop();
     main.killProgressBar();
 }
 
@@ -44,12 +49,14 @@ function infoRaised(message) {
     infoTimer.restart();
 }
 
-//Util functions
+// Installs the notification config and its icon, in one shell command: as
+// separate commands they ran at the same time, so the file could be written
+// before its directory existed.
 function notificationInstall() {
-    let iconspath = "~/.local/share/icons/hicolor/scalable/status/"
-    let iconssrc = Qt.resolvedUrl("ui/icons/dockio-icon.svg").toString().replace(/^file:\/\//, "")
-    let notifypath = "~/.local/share/knotifications6/dockio.notifyrc"
-    let notifycontent = `
+    const iconsdir = "$HOME/.local/share/icons/hicolor/scalable/status"
+    const iconssrc = Qt.resolvedUrl("ui/icons/dockio-icon.svg").toString().replace(/^file:\/\//, "")
+    const notifydir = "$HOME/.local/share/knotifications6"
+    const notifycontent = `
 [Global]
 IconName=dockio-icon
 Comment=Dockio
@@ -59,10 +66,9 @@ Name=Sound popup
 Comment=Popup and Sound options enabled
 Action=Popup|Sound
 Sound=message-new-instant.ogg`
-    dockerCommand.executable.exec("mkdir -p ~/.local/share/knotifications6/", () => { })
-    dockerCommand.executable.exec("echo \'" + notifycontent + "\' > " + notifypath, () => { })
-    dockerCommand.executable.exec("mkdir -p " + iconspath, () => { })
-    dockerCommand.executable.exec("cp '" + iconssrc + "' " + iconspath, () => { })
+    dockerCommand.executable.exec(`mkdir -p "${notifydir}" "${iconsdir}"`
+        + ` && printf '%s\\n' ${shellQuote(notifycontent)} > "${notifydir}/dockio.notifyrc"`
+        + ` && cp ${shellQuote(iconssrc)} "${iconsdir}/"`, () => { })
 }
 
 function invokeDelayTimerCallback(callback) {
@@ -147,7 +153,6 @@ function applyEngineState(state) {
         dockerCommand.lastContainersReply = "";
         dockerCommand.containersById = {};
         main.networkStats = {};
-        main.modelRevision++;
     }
 }
 
@@ -459,13 +464,16 @@ function deleteContainerCallback(resCode, containerId, containerName) {
     errorRaised(errorMessage);
 }
 
-function inspectContainerCallback(resCode, containerId, containerName, stdout) {
+// showText(text) puts the result on the page that asked for it.
+function inspectContainerCallback(resCode, containerId, containerName, showText, stdout) {
     let errorMessage = "";
 
     if (resCode === "200") {
-        const jsonObject = JSON.parse(parseResponse(stdout.trim()).body);
-        const inspectText = JSON.stringify(jsonObject, null, 2);
-        containerOptPage.containerInspectText.text = inspectText;
+        try {
+            showText(JSON.stringify(JSON.parse(parseResponse(stdout.trim()).body), null, 2));
+        } catch (e) {
+            errorMessage = `Failed to read the inspect reply for ${containerName}.`;
+        }
     } else if (resCode === "404") {
         errorMessage = `Error, no such container ${containerName}.`;
     } else if (resCode === "500") {

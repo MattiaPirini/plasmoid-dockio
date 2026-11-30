@@ -62,7 +62,6 @@ Item {
         if (JSON.stringify(stats) !== JSON.stringify(main.networkStats)) {
             main.networkStats = stats;
         }
-        main.modelRevision++;
     }
 
     Plasma5Support.DataSource {
@@ -129,38 +128,27 @@ Item {
         engine: "executable"
         connectedSources: []
         onNewData: (sourceName, data) => {
-            var cmd = sourceName
-            var out = data["stdout"].replace(/\u001b\[[0-9;]*[m|K]/g, '')
-            var err = data["stderr"]
-            var code = data["exit code"]
-            var listener = listeners[cmd]
-
-            if (listener) listener(cmd, out, err, code)
-
-            exited(cmd, out, err, code)
+            const out = data["stdout"].replace(/\u001b\[[0-9;]*[m|K]/g, '')
+            const entry = listeners[sourceName]
+            delete listeners[sourceName]
             disconnectSource(sourceName)
+            if (entry && entry.callback) entry.callback(entry.cmd, out, data["stderr"], data["exit code"])
         }
 
-        signal exited(string cmd, string out, string err, int code)
-
+        // source name -> {cmd, callback}
         property var listeners: ({})
+        property int sequence: 0
 
+        // The source name is the command plus a numbered shell comment, so
+        // the same command run twice (Start clicked again, a second Logs
+        // window) is two processes with a callback each: with the bare
+        // command as the name, the second connectSource() did nothing and
+        // replaced the first callback.
         function exec(cmd, callback) {
-            listeners[cmd] = execCallback.bind(executable, callback)
+            const source = cmd + " #" + (++sequence)
+            listeners[source] = { cmd: cmd, callback: callback }
             if (cfg.debug) console.log("Running command:", cmd)
-            connectSource(cmd)
-        }
-
-        function endAll(){
-            for( var proc in listeners ){
-                delete listeners[proc]
-                disconnectSource(proc)
-            }
-        }
-
-        function execCallback(callback, cmd, out, err, code) {
-            delete listeners[cmd]
-            if (callback) callback(cmd, out, err, code)
+            connectSource(source)
         }
     }
 }

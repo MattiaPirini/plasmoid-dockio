@@ -24,12 +24,15 @@ PlasmoidItem {
     property string notifTitle: ""
     property string notifText: ""
     property var delayCallback: function() {}
-    property int progressBar: 0 // Experimental: Reference to the progress bar
-    // Bumped after every change of containerModel, for bindings that read it.
-    property int modelRevision: 0
     // network name -> {total, running, shared}, computed once per fetch
     // (DockerCommand.applyContainers) for the section headers.
     property var networkStats: ({})
+    // The one instance of Utils.js, for every other file (main.utils.…). A
+    // script without .pragma library is evaluated again for every component
+    // that imports it, delegates included, and its functions then resolve
+    // names (fetchTimer, notif, …) in that component's context. Shared from
+    // here it is evaluated once, in this file's context.
+    readonly property var utils: Utils
     readonly property string widgetTitle: (cfg.widgetTitle || "").trim() || i18n("Dockio")
     // The system tray draws its own heading with the title and the
     // contextual actions; elsewhere the popup shows them itself.
@@ -119,20 +122,19 @@ PlasmoidItem {
         stopProgressBar();
     }
 
+    // Containers are fetched only while the popup is open, and at once when
+    // it opens. Closed, the panel icon needs only the engine state (timer
+    // above, systemd only). Notifications don't depend on it: each action
+    // sends its own from its reply.
     Timer {
         id: fetchTimer
         interval: cfg.fetchContainerInterval * 1000
         repeat: true
-        running: dockerEnable
+        triggeredOnStart: true
+        running: dockerEnable && main.expanded
         onTriggered: {
-            if (dockerEnable) {
-                dockerCommand.fetchContainers.get()
-                if (cfg.showProgressBar) {
-                    startProgressBar() // Experimental: Emit the signal to start progress bar
-                }
-            } else {
-                stopProgressBar()
-            }
+            dockerCommand.fetchContainers.get()
+            startProgressBar()
         }
     }
 

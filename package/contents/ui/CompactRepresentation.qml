@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
-import "../Utils.js" as Utils
 
 MouseArea {
     id: compact
@@ -19,11 +18,11 @@ MouseArea {
     }
     onClicked: (mouse) => {
         if(mouse.button == Qt.MiddleButton) {
-            Utils.checkEngine();
+            main.utils.checkEngine();
         } else {
             main.expanded = !wasExpanded;
             if(main.expanded  && cfg.fetchOnExpand) {
-                Utils.initState();
+                main.utils.initState();
                 main.pop();
             }
             main.pop();
